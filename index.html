@@ -1,0 +1,403 @@
+<!DOCTYPE html>
+
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>نظام إدارة الشاليه</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        }
+        .fade-in {
+            animation: fadeIn 0.3s ease-in;
+        }
+        @keyframes fadeIn {
+            from { opacity: 0; }
+            to { opacity: 1; }
+        }
+        .loading {
+            display: inline-block;
+            width: 20px;
+            height: 20px;
+            border: 3px solid rgba(255,255,255,.3);
+            border-radius: 50%;
+            border-top-color: white;
+            animation: spin 1s ease-in-out infinite;
+        }
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+    </style>
+</head>
+<body class="bg-gradient-to-br from-amber-50 via-orange-50 to-rose-50">
+    <div id="app"></div>
+
+```
+<script>
+    // استخدام localStorage كنسخة احتياطية (بدون Supabase)
+    // البيانات تُحفظ محلياً بشكل دائم
+    
+    class ChaletBookingApp {
+        constructor() {
+            this.bookings = JSON.parse(localStorage.getItem('chaletBookings')) || [];
+            this.showForm = false;
+            this.editingId = null;
+            this.isSaving = false;
+            this.init();
+        }
+
+        init() {
+            this.render();
+            // تحديث تلقائي كل 5 ثواني للتحقق من التغييرات
+            setInterval(() => this.checkForUpdates(), 5000);
+        }
+
+        checkForUpdates() {
+            // في حالة لو فتح الموقع من عدة نوافذ
+            const saved = localStorage.getItem('chaletBookings');
+            if (saved) {
+                this.bookings = JSON.parse(saved);
+            }
+        }
+
+        addBooking(data) {
+            this.isSaving = true;
+            this.render();
+            
+            setTimeout(() => {
+                this.bookings.push({
+                    ...data,
+                    id: Date.now()
+                });
+                this.saveToStorage();
+                this.resetForm();
+                this.isSaving = false;
+                this.render();
+            }, 500);
+        }
+
+        updateBooking(id, data) {
+            this.isSaving = true;
+            this.render();
+            
+            setTimeout(() => {
+                this.bookings = this.bookings.map(b => 
+                    b.id === id ? { ...data, id } : b
+                );
+                this.saveToStorage();
+                this.resetForm();
+                this.isSaving = false;
+                this.render();
+            }, 500);
+        }
+
+        deleteBooking(id) {
+            this.bookings = this.bookings.filter(b => b.id !== id);
+            this.saveToStorage();
+            this.render();
+        }
+
+        editBooking(booking) {
+            this.editingId = booking.id;
+            this.showForm = true;
+            document.querySelector('[name="clientName"]').value = booking.clientName;
+            document.querySelector('[name="phone"]').value = booking.phone;
+            document.querySelector('[name="checkIn"]').value = booking.checkIn;
+            document.querySelector('[name="checkOut"]').value = booking.checkOut;
+            document.querySelector('[name="price"]').value = booking.price;
+            document.querySelector('[name="expenses"]').value = booking.expenses;
+            this.render();
+            document.querySelector('form').scrollIntoView({ behavior: 'smooth' });
+        }
+
+        resetForm() {
+            this.showForm = false;
+            this.editingId = null;
+        }
+
+        toggleForm() {
+            this.showForm = !this.showForm;
+            if (!this.showForm) {
+                this.editingId = null;
+            }
+            this.render();
+        }
+
+        saveToStorage() {
+            localStorage.setItem('chaletBookings', JSON.stringify(this.bookings));
+            // إرسال إشعار حفظ
+            this.showSaveNotification();
+        }
+
+        showSaveNotification() {
+            const notification = document.createElement('div');
+            notification.className = 'fixed top-5 right-5 bg-green-500 text-white px-6 py-3 rounded-lg shadow-lg flex items-center gap-2 fade-in';
+            notification.innerHTML = '✅ تم الحفظ بنجاح';
+            document.body.appendChild(notification);
+            setTimeout(() => notification.remove(), 2000);
+        }
+
+        calculateStats() {
+            const totalPrice = this.bookings.reduce((sum, b) => sum + (parseFloat(b.price) || 0), 0);
+            const totalExpenses = this.bookings.reduce((sum, b) => sum + (parseFloat(b.expenses) || 0), 0);
+            return {
+                totalPrice,
+                totalExpenses,
+                totalProfit: totalPrice - totalExpenses
+            };
+        }
+
+        calculateProfit(price, expenses) {
+            return (parseFloat(price) || 0) - (parseFloat(expenses) || 0);
+        }
+
+        exportData() {
+            const dataStr = JSON.stringify(this.bookings, null, 2);
+            const dataBlob = new Blob([dataStr], {type: 'application/json'});
+            const url = URL.createObjectURL(dataBlob);
+            const link = document.createElement('a');
+            link.href = url;
+            link.download = `chalet-bookings-${new Date().toISOString().slice(0,10)}.json`;
+            link.click();
+        }
+
+        importData(file) {
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                try {
+                    const data = JSON.parse(e.target.result);
+                    if (Array.isArray(data)) {
+                        this.bookings = data;
+                        this.saveToStorage();
+                        this.render();
+                        alert('✅ تم استيراد البيانات بنجاح!');
+                    }
+                } catch {
+                    alert('❌ خطأ في الملف!');
+                }
+            };
+            reader.readAsText(file);
+        }
+
+        render() {
+            const stats = this.calculateStats();
+            const html = `
+                <!-- Header -->
+                <div class="bg-gradient-to-r from-amber-900 via-orange-800 to-rose-900 text-white shadow-lg">
+                    <div class="max-w-7xl mx-auto px-6 py-8">
+                        <div class="flex items-center justify-between flex-wrap gap-4">
+                            <div>
+                                <h1 class="text-4xl font-bold mb-2">🏡 نظام إدارة الشاليه</h1>
+                                <p class="text-amber-100">إدارة احترافية لحجوزاتك - البيانات محفوظة دائماً ✅</p>
+                            </div>
+                            <button onclick="app.toggleForm()" class="bg-amber-400 hover:bg-amber-300 text-amber-900 px-6 py-3 rounded-lg font-bold flex items-center gap-2 transition-all">
+                                ➕ إضافة حجز
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="max-w-7xl mx-auto px-6 py-8">
+                    <!-- Stats Cards -->
+                    <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-8">
+                        <div class="bg-white rounded-xl shadow-md p-6 border-t-4 border-blue-500">
+                            <p class="text-gray-600 text-sm mb-2">إجمالي الإيرادات</p>
+                            <p class="text-3xl font-bold text-blue-600">${stats.totalPrice.toFixed(2)} د.إ</p>
+                        </div>
+                        <div class="bg-white rounded-xl shadow-md p-6 border-t-4 border-red-500">
+                            <p class="text-gray-600 text-sm mb-2">إجمالي المصروفات</p>
+                            <p class="text-3xl font-bold text-red-600">${stats.totalExpenses.toFixed(2)} د.إ</p>
+                        </div>
+                        <div class="bg-gradient-to-br from-green-400 to-emerald-500 rounded-xl shadow-md p-6 border-t-4 border-green-700">
+                            <p class="text-white text-sm mb-2 flex items-center gap-2">
+                                💰 الأرباح الإجمالية
+                            </p>
+                            <p class="text-3xl font-bold text-white">${stats.totalProfit.toFixed(2)} د.إ</p>
+                        </div>
+                    </div>
+
+                    <!-- Tools Bar -->
+                    <div class="bg-white rounded-xl shadow-md p-4 mb-8 flex gap-3 flex-wrap">
+                        <button onclick="document.getElementById('importInput').click()" class="bg-blue-500 hover:bg-blue-600 text-white px-4 py-2 rounded-lg font-bold transition-all">
+                            📥 استيراد البيانات
+                        </button>
+                        <button onclick="app.exportData()" class="bg-green-500 hover:bg-green-600 text-white px-4 py-2 rounded-lg font-bold transition-all">
+                            📤 تصدير البيانات
+                        </button>
+                        <input type="file" id="importInput" accept=".json" style="display:none" onchange="const file = this.files[0]; if(file) app.importData(file);">
+                    </div>
+
+                    ${this.showForm ? this.renderForm() : ''}
+
+                    ${this.bookings.length > 0 ? this.renderTable() : this.renderEmpty()}
+                </div>
+            `;
+            document.getElementById('app').innerHTML = html;
+        }
+
+        renderForm() {
+            const isEditing = this.editingId !== null;
+            return `
+                <div class="bg-white rounded-xl shadow-lg p-8 mb-8 border-l-4 border-amber-500 fade-in">
+                    <h2 class="text-2xl font-bold mb-6 text-gray-800">
+                        ${isEditing ? '✏️ تعديل الحجز' : '➕ حجز جديد'}
+                    </h2>
+                    <form id="bookingForm" class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                        <input
+                            type="text"
+                            name="clientName"
+                            placeholder="اسم العميل"
+                            required
+                            class="px-4 py-3 border-2 border-gray-300 rounded-lg focus:border-amber-500 focus:outline-none"
+                        />
+                        <input
+                            type="tel"
+                            name="phone"
+                            placeholder="رقم الهاتف"
+                            required
+                            class="px-4 py-3 border-2 border-gray-300 rounded-lg focus:border-amber-500 focus:outline-none"
+                        />
+                        <input
+                            type="date"
+                            name="checkIn"
+                            required
+                            class="px-4 py-3 border-2 border-gray-300 rounded-lg focus:border-amber-500 focus:outline-none"
+                        />
+                        <input
+                            type="date"
+                            name="checkOut"
+                            required
+                            class="px-4 py-3 border-2 border-gray-300 rounded-lg focus:border-amber-500 focus:outline-none"
+                        />
+                        <input
+                            type="number"
+                            name="price"
+                            placeholder="السعر"
+                            required
+                            step="0.01"
+                            class="px-4 py-3 border-2 border-gray-300 rounded-lg focus:border-amber-500 focus:outline-none"
+                        />
+                        <input
+                            type="number"
+                            name="expenses"
+                            placeholder="المصروفات"
+                            required
+                            step="0.01"
+                            class="px-4 py-3 border-2 border-gray-300 rounded-lg focus:border-amber-500 focus:outline-none"
+                        />
+                        <div class="md:col-span-2 flex gap-4">
+                            <button
+                                type="submit"
+                                class="flex-1 bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-white font-bold py-3 rounded-lg transition-all flex items-center justify-center gap-2"
+                            >
+                                ${this.isSaving ? '<span class="loading"></span>' : ''} ${isEditing ? 'تحديث الحجز' : 'إضافة الحجز'}
+                            </button>
+                            <button
+                                type="button"
+                                onclick="app.toggleForm(); app.render();"
+                                class="flex-1 bg-gray-300 hover:bg-gray-400 text-gray-800 font-bold py-3 rounded-lg transition-all"
+                            >
+                                إلغاء
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            `;
+        }
+
+        renderTable() {
+            const rows = this.bookings.map((booking, index) => {
+                const profit = this.calculateProfit(booking.price, booking.expenses);
+                const profitColor = profit >= 0 ? 'text-green-600' : 'text-red-600';
+                const bgColor = index % 2 === 0 ? 'bg-amber-50' : 'bg-white';
+                return `
+                    <tr class="${bgColor} border-b hover:bg-orange-100 transition-colors">
+                        <td class="px-6 py-4 font-semibold text-gray-800">${booking.clientName}</td>
+                        <td class="px-6 py-4 text-gray-700">${booking.phone}</td>
+                        <td class="px-6 py-4 text-gray-700">${booking.checkIn}</td>
+                        <td class="px-6 py-4 text-gray-700">${booking.checkOut}</td>
+                        <td class="px-6 py-4 font-bold text-blue-600">${parseFloat(booking.price).toFixed(2)} د.إ</td>
+                        <td class="px-6 py-4 font-bold text-red-600">${parseFloat(booking.expenses).toFixed(2)} د.إ</td>
+                        <td class="px-6 py-4 font-bold ${profitColor}">${profit.toFixed(2)} د.إ</td>
+                        <td class="px-6 py-4">
+                            <div class="flex gap-2">
+                                <button onclick="app.editBooking(${JSON.stringify(booking).replace(/"/g, '&quot;')})" class="bg-blue-500 hover:bg-blue-600 text-white p-2 rounded-lg transition-colors" title="تعديل">
+                                    ✏️
+                                </button>
+                                <button onclick="if(confirm('هل متأكد من الحذف؟')) { app.deleteBooking(${booking.id}); }" class="bg-red-500 hover:bg-red-600 text-white p-2 rounded-lg transition-colors" title="حذف">
+                                    🗑️
+                                </button>
+                            </div>
+                        </td>
+                    </tr>
+                `;
+            }).join('');
+
+            return `
+                <div class="bg-white rounded-xl shadow-lg overflow-hidden">
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-right">
+                            <thead>
+                                <tr class="bg-gradient-to-r from-amber-800 to-orange-800 text-white">
+                                    <th class="px-6 py-4 font-bold">العميل</th>
+                                    <th class="px-6 py-4 font-bold">الهاتف</th>
+                                    <th class="px-6 py-4 font-bold">من</th>
+                                    <th class="px-6 py-4 font-bold">إلى</th>
+                                    <th class="px-6 py-4 font-bold">السعر</th>
+                                    <th class="px-6 py-4 font-bold">المصروفات</th>
+                                    <th class="px-6 py-4 font-bold">الأرباح</th>
+                                    <th class="px-6 py-4 font-bold">الإجراءات</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                ${rows}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            `;
+        }
+
+        renderEmpty() {
+            return `
+                <div class="bg-white rounded-xl shadow-lg p-12 text-center">
+                    <p class="text-gray-500 text-lg mb-4">🏜️ لا توجد حجوزات حتى الآن</p>
+                    <button onclick="app.toggleForm(); app.render();" class="bg-amber-500 hover:bg-amber-600 text-white px-6 py-3 rounded-lg font-bold">
+                        أضف حجزك الأول
+                    </button>
+                </div>
+            `;
+        }
+    }
+
+    // إنشاء التطبيق
+    const app = new ChaletBookingApp();
+
+    // معالج نموذج الإرسال
+    document.addEventListener('submit', function(e) {
+        if (e.target.id === 'bookingForm') {
+            e.preventDefault();
+            const data = {
+                clientName: document.querySelector('[name="clientName"]').value,
+                phone: document.querySelector('[name="phone"]').value,
+                checkIn: document.querySelector('[name="checkIn"]').value,
+                checkOut: document.querySelector('[name="checkOut"]').value,
+                price: document.querySelector('[name="price"]').value,
+                expenses: document.querySelector('[name="expenses"]').value
+            };
+            
+            if (app.editingId) {
+                app.updateBooking(app.editingId, data);
+            } else {
+                app.addBooking(data);
+            }
+        }
+    }, true);
+</script>
+```
+
+</body>
+</html>
